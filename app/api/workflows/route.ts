@@ -1,0 +1,59 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import { workflows } from '@/lib/db/schema';
+import { desc, eq } from 'drizzle-orm';
+import { auth } from '@/lib/auth';
+
+// GET /api/workflows - List all workflows for the current user
+export async function GET(request: NextRequest) {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const userWorkflows = await db
+      .select()
+      .from(workflows)
+      .where(eq(workflows.userId, session.user.id))
+      .orderBy(desc(workflows.updatedAt));
+
+    return NextResponse.json(userWorkflows);
+  } catch (error) {
+    console.error('Failed to fetch workflows:', error);
+    return NextResponse.json({ error: 'Failed to fetch workflows' }, { status: 500 });
+  }
+}
+
+// POST /api/workflows - Create a new workflow
+export async function POST(request: NextRequest) {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const { name, description, nodes, edges } = body;
+
+    if (!name || !nodes || !edges) {
+      return NextResponse.json({ error: 'Name, nodes, and edges are required' }, { status: 400 });
+    }
+
+    const [newWorkflow] = await db
+      .insert(workflows)
+      .values({
+        name,
+        description,
+        nodes,
+        edges,
+        userId: session.user.id,
+      })
+      .returning();
+
+    return NextResponse.json(newWorkflow, { status: 201 });
+  } catch (error) {
+    console.error('Failed to create workflow:', error);
+    return NextResponse.json({ error: 'Failed to create workflow' }, { status: 500 });
+  }
+}
